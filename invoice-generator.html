@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --black: #1a1a1a;
+    --gray-dark: #444;
+    --gray: #888;
+    --gray-light: #d0d0d0;
+    --gray-lighter: #f0efec;
+    --accent: #666666;
+    --accent-light: #f0f0f0;
+    --danger: #dc2626;
+    --white: #fff;
+    --radius: 8px;
+    --shadow: 0 2px 12px rgba(0,0,0,0.08);
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #e8e7e3;
+    min-height: 100vh;
+    color: var(--black);
+    font-size: 14px;
+  }
+
+  /* ─── LAYOUT ─── */
+  .app-shell {
+    display: grid;
+    grid-template-columns: 220px 1fr 260px;
+    min-height: 100vh;
+  }
+
+  /* ─── SIDEBAR LEFT ─── */
+  .sidebar-left {
+    background: #fff;
+    border-right: 1px solid var(--gray-light);
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sidebar-left h3 {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gray);
+    margin-bottom: 8px;
+  }
+  .history-item {
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+    position: relative;
+  }
+  .history-item:hover { background: var(--gray-lighter); border-color: var(--gray-light); }
+  .history-item.active { background: var(--accent-light); border-color: var(--accent); }
+  .history-item .inv-id { font-size: 12px; font-weight: 600; color: var(--accent); }
+  .history-item .inv-client { font-size: 12px; color: var(--gray-dark); margin-top: 2px; }
+  .history-item .inv-amount { font-size: 11px; color: var(--gray); margin-top: 2px; }
+  .history-del-btn {
+    position: absolute; top: 6px; right: 6px;
+    background: none; border: none; cursor: pointer;
+    font-size: 14px; line-height: 1; color: var(--gray-light);
+    padding: 2px 4px; border-radius: 4px;
+    opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s;
+    z-index: 2;
+  }
+  .history-item:hover .history-del-btn { opacity: 1; }
+  .history-del-btn:hover { color: var(--danger); background: #fee2e2; }
+  .history-item.removing {
+    opacity: 0; transform: translateX(-12px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+  }
+  .history-empty {
+    font-size: 12px; color: var(--gray);
+    text-align: center; padding: 16px 8px; line-height: 1.5;
+  }
+  .new-btn {
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    border: 1px dashed var(--gray-light);
+    background: none;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--gray);
+    text-align: center;
+    transition: all 0.15s;
+  }
+  .new-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
+
+  /* ─── MAIN CANVAS ─── */
+  .main-canvas {
+    padding: 32px 40px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* ─── INVOICE CARD ─── */
+  #invoice-card {
+    background: var(--white);
+    width: 100%;
+    max-width: 760px;
+    padding: 48px 52px;
+    box-shadow: var(--shadow);
+    border-radius: 4px;
+    position: relative;
+  }
+
+  .inv-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 40px;
+  }
+
+  .inv-title {
+    font-size: 36px;
+    font-weight: 300;
+    letter-spacing: 0.12em;
+    color: var(--black);
+  }
+
+  /* Logo */
+  .logo-box {
+    width: 80px;
+    height: 60px;
+    border: 1.5px dashed var(--gray-light);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color 0.15s;
+    margin-bottom: 12px;
+    position: relative;
+  }
+  .logo-box:hover { border-color: var(--accent); }
+  .logo-box img { width: 100%; height: 100%; object-fit: contain; }
+  .logo-placeholder { font-size: 10px; color: var(--gray); text-align: center; line-height: 1.4; }
+  #logo-input { display: none; }
+
+  /* Meta grid */
+  .inv-meta {
+    text-align: right;
+  }
+  .meta-row {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 4px 16px;
+    text-align: right;
+    margin-bottom: 4px;
+    align-items: center;
+  }
+  .meta-row label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gray); text-align: right; }
+  .meta-row input[type="text"], .meta-row input[type="date"] {
+    border: none;
+    outline: none;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--black);
+    text-align: right;
+    background: transparent;
+    border-bottom: 1px solid transparent;
+    padding: 2px 4px;
+    border-radius: 0;
+    transition: border-color 0.15s;
+    width: 140px;
+  }
+  .meta-row input:hover, .meta-row input:focus { border-bottom-color: var(--accent); }
+
+  /* Accent line */
+  .accent-bar {
+    width: 32px;
+    height: 3px;
+    background: var(--black);
+    margin-bottom: 28px;
+  }
+
+  /* From / Bill-to */
+  .parties-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    margin-bottom: 36px;
+  }
+  .party-section label.section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gray);
+    display: block;
+    margin-bottom: 8px;
+  }
+  .party-section .editable-field {
+    border: none;
+    outline: none;
+    display: block;
+    width: 100%;
+    background: transparent;
+    font-family: inherit;
+    color: var(--black);
+    border-bottom: 1px solid transparent;
+    padding: 3px 4px;
+    line-height: 1.5;
+    transition: border-color 0.15s;
+    resize: none;
+    overflow: hidden;
+  }
+  .party-section .editable-field:hover, .party-section .editable-field:focus { border-bottom-color: var(--accent); background: #fafafa; }
+  .party-section .field-name { font-size: 14px; font-weight: 600; }
+  .party-section .field-address { font-size: 13px; color: var(--gray-dark); }
+  .party-section .field-email { font-size: 13px; color: var(--accent); }
+  .party-section .field-phone { font-size: 13px; color: var(--gray-dark); }
+
+  /* ─── LINE ITEMS TABLE ─── */
+  .items-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+  }
+  .items-table thead th {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gray);
+    padding: 6px 8px 10px;
+    border-bottom: 1.5px solid var(--black);
+    text-align: left;
+  }
+  .items-table thead th.text-right { text-align: right; }
+  .items-table tbody tr { border-bottom: 1px solid #f0f0f0; }
+  .items-table tbody tr:hover { background: #fafafa; }
+  .items-table tbody td { padding: 6px 4px; vertical-align: middle; }
+  .items-table tbody td input {
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--accent);
+    width: 100%;
+    padding: 4px;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.15s;
+  }
+  .items-table tbody td input:hover, .items-table tbody td input:focus { border-bottom-color: var(--accent); background: #fafafa; }
+  .items-table tbody td input.num-input { text-align: right; color: var(--black); }
+  .items-table tbody td.amount-cell { text-align: right; font-size: 13px; font-weight: 500; padding-right: 8px; }
+  .items-table tbody td.del-cell { width: 24px; text-align: center; }
+  .del-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--gray-light);
+    font-size: 16px;
+    line-height: 1;
+    padding: 0;
+    transition: color 0.15s;
+  }
+  .del-btn:hover { color: var(--danger); }
+
+  .add-row-btn {
+    background: none;
+    border: 1px dashed var(--gray-light);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--gray);
+    cursor: pointer;
+    margin-bottom: 32px;
+    transition: all 0.15s;
+  }
+  .add-row-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
+
+  /* ─── TOTALS ─── */
+  .totals-section {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 40px;
+  }
+  .totals-box {
+    width: 280px;
+  }
+  .totals-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    font-size: 13px;
+    color: var(--gray-dark);
+    border-bottom: 1px solid #f0f0f0;
+  }
+  .totals-row .tot-label { display: flex; align-items: center; gap: 6px; }
+  .totals-row input[type="number"] {
+    border: none; outline: none; background: transparent;
+    font-family: inherit; font-size: 13px; color: var(--gray-dark);
+    width: 50px; text-align: right;
+    border-bottom: 1px solid transparent;
+    padding: 1px 2px;
+    transition: border-color 0.15s;
+  }
+  .totals-row input[type="number"]:hover, .totals-row input[type="number"]:focus { border-bottom-color: var(--accent); }
+  .totals-row .tot-val { font-size: 13px; font-weight: 500; }
+  .total-final-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 0 4px;
+    border-top: 2px solid var(--black);
+    margin-top: 4px;
+  }
+  .total-final-row .tot-final-label { font-size: 14px; font-weight: 600; }
+  .total-final-row .tot-final-val { font-size: 20px; font-weight: 700; letter-spacing: 0.03em; }
+
+  /* ─── FOOTER ─── */
+  .inv-footer {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    border-top: 1px solid var(--gray-light);
+    padding-top: 24px;
+  }
+  .footer-section label.section-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--gray);
+    display: block; margin-bottom: 6px;
+  }
+  .footer-section .editable-field {
+    border: none; outline: none; display: block; width: 100%;
+    background: transparent; font-family: inherit; color: var(--black);
+    border-bottom: 1px solid transparent; padding: 3px 4px; line-height: 1.5;
+    transition: border-color 0.15s; resize: none; overflow: hidden;
+  }
+  .footer-section .editable-field:hover, .footer-section .editable-field:focus { border-bottom-color: var(--accent); background: #fafafa; }
+  .footer-section p { font-size: 13px; color: var(--gray-dark); line-height: 1.6; }
+  .bank-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .bank-field label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gray); display: block; margin-bottom: 2px; }
+  .bank-field input {
+    border: none; outline: none; background: transparent; font-family: inherit;
+    font-size: 13px; color: var(--black); width: 100%;
+    border-bottom: 1px solid transparent; padding: 2px 4px;
+    transition: border-color 0.15s;
+  }
+  .bank-field input:hover, .bank-field input:focus { border-bottom-color: var(--accent); background: #fafafa; }
+
+  /* Notes area */
+  .notes-area {
+    margin-top: 24px;
+  }
+  .notes-area label.section-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--gray); display: block; margin-bottom: 6px;
+  }
+  .notes-area textarea {
+    border: none; outline: none; width: 100%; background: transparent;
+    font-family: inherit; font-size: 13px; color: var(--accent); line-height: 1.6;
+    resize: none; overflow: hidden; border-bottom: 1px solid transparent;
+    padding: 3px 4px; transition: border-color 0.15s; min-height: 40px;
+  }
+  .notes-area textarea:hover, .notes-area textarea:focus { border-bottom-color: var(--accent); background: #fafafa; }
+
+  /* ─── SIDEBAR RIGHT ─── */
+  .sidebar-right {
+    background: #fff;
+    border-left: 1px solid var(--gray-light);
+    padding: 24px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .panel-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--gray-light);
+  }
+  .panel-icon {
+    width: 36px; height: 36px;
+    background: var(--black); border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  .panel-header-info { flex: 1; }
+  .panel-header-info .panel-title { font-size: 13px; font-weight: 600; }
+  .panel-header-info .panel-id { font-size: 11px; color: var(--gray); }
+
+  .panel-section { display: flex; flex-direction: column; gap: 8px; }
+  .panel-section-title {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--gray);
+  }
+
+  /* Template toggle */
+  .toggle-group { display: flex; gap: 6px; }
+  .toggle-btn {
+    flex: 1; padding: 7px 0; border: 1px solid var(--gray-light);
+    background: none; border-radius: 6px; font-size: 12px; cursor: pointer;
+    font-family: inherit; transition: all 0.15s; color: var(--gray-dark);
+  }
+  .toggle-btn.active { background: var(--black); color: #fff; border-color: var(--black); }
+  .toggle-btn:not(.active):hover { border-color: var(--gray); background: var(--gray-lighter); }
+
+  /* Currency */
+  .currency-group { display: flex; gap: 6px; }
+  .currency-btn {
+    flex: 1; padding: 7px 0; border: 1px solid var(--gray-light);
+    background: none; border-radius: 6px; font-size: 12px; font-weight: 500;
+    cursor: pointer; font-family: inherit; transition: all 0.15s; color: var(--gray-dark);
+  }
+  .currency-btn.active { background: var(--black); color: #fff; border-color: var(--black); }
+  .currency-btn:not(.active):hover { border-color: var(--gray); background: var(--gray-lighter); }
+
+  /* Accent color picker */
+  .color-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .color-dot {
+    width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+    border: 2px solid transparent; transition: transform 0.1s, border-color 0.1s;
+  }
+  .color-dot:hover { transform: scale(1.15); }
+  .color-dot.selected { border-color: var(--gray-dark); }
+
+  /* Action buttons */
+  .action-btn {
+    width: 100%; padding: 10px; border-radius: 8px;
+    font-family: inherit; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-download {
+    background: var(--black); color: #fff; border: 1px solid var(--black);
+  }
+  .btn-download:hover { background: #333; }
+  .btn-preview {
+    background: none; color: var(--gray-dark); border: 1px solid var(--gray-light);
+  }
+  .btn-preview:hover { border-color: var(--gray); background: var(--gray-lighter); }
+
+  .panel-note { font-size: 11px; color: var(--gray); line-height: 1.5; }
+
+  /* ─── MODAL PREVIEW ─── */
+  .modal-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-box {
+    background: #fff;
+    border-radius: 10px;
+    width: 90vw;
+    max-width: 820px;
+    max-height: 90vh;
+    overflow: auto;
+    padding: 32px;
+    position: relative;
+    box-shadow: 0 12px 48px rgba(0,0,0,0.22);
+  }
+  .modal-close {
+    position: absolute; top: 16px; right: 16px;
+    background: none; border: none; font-size: 22px; cursor: pointer;
+    color: var(--gray); line-height: 1;
+  }
+  .modal-close:hover { color: var(--black); }
+  .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 20px; }
+
+  /* ─── ACCENT THEMING ─── */
+  .accent-themed { color: var(--accent); }
+
+  /* ─── TOAST ─── */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--black); color: #fff; padding: 10px 20px;
+    border-radius: 999px; font-size: 13px;
+    transition: transform 0.3s ease;
+    z-index: 9999; pointer-events: none;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* Print / PDF clean */
+  @media print {
+    body { background: white; }
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar-left, .sidebar-right, .add-row-btn, .del-btn, .new-btn { display: none !important; }
+    .main-canvas { padding: 0; }
+    #invoice-card { box-shadow: none; max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ─── SIDEBAR LEFT: HISTORY ─── -->
+  <aside class="sidebar-left">
+    <h3>Riwayat Invoice</h3>
+    <div id="history-list"></div>
+    <button class="new-btn" onclick="resetInvoice()">+ Invoice Baru</button>
+  </aside>
+
+  <!-- ─── MAIN CANVAS ─── -->
+  <main class="main-canvas">
+    <div id="invoice-card">
+
+      <!-- Accent bar -->
+      <div class="accent-bar" id="accent-bar"></div>
+
+      <!-- Header: logo + title + meta -->
+      <div class="inv-header">
+        <div class="inv-from-left">
+          <div class="logo-box" onclick="document.getElementById('logo-input').click()" title="Klik untuk upload logo">
+            <span class="logo-placeholder" id="logo-placeholder">LOGO<br>ANDA</span>
+            <img id="logo-img" src="" style="display:none">
+          </div>
+          <input type="file" id="logo-input" accept="image/*">
+          <div class="party-section" style="margin-top: 10px;">
+            <label class="section-label">Dari</label>
+            <input class="editable-field field-name" type="text" value="Studio Avela" id="from-name">
+            <textarea class="editable-field field-address" id="from-address" rows="1" oninput="autoResize(this)">120 Mercer Street
+Brooklyn, NY 11201</textarea>
+            <input class="editable-field field-email" type="text" value="hello@studioavela.com" id="from-email">
+            <input class="editable-field field-phone" type="text" value="+1 (917) 555-0148" id="from-phone">
+          </div>
+        </div>
+        <div>
+          <div class="inv-title">INVOICE</div>
+          <div class="inv-meta" style="margin-top: 20px;">
+            <div class="meta-row">
+              <label>No. Invoice</label>
+              <input type="text" id="inv-number" value="INV-2026-014">
+            </div>
+            <div class="meta-row">
+              <label>Terbit</label>
+              <input type="date" id="inv-date" value="2026-06-16">
+            </div>
+            <div class="meta-row">
+              <label>Jatuh Tempo</label>
+              <input type="date" id="inv-due" value="2026-06-30">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bill To -->
+      <div class="parties-grid">
+        <div class="party-section">
+          <label class="section-label">Ditagim Ke</label>
+          <input class="editable-field field-name" type="text" value="Northwind Collective" id="to-name">
+          <textarea class="editable-field field-address" id="to-address" rows="1" oninput="autoResize(this)">88 Harbour Road, Suite 300
+San Francisco, CA 94107</textarea>
+          <input class="editable-field field-email" type="text" value="accounts@northwind.co" id="to-email">
+        </div>
+      </div>
+
+      <!-- Line Items -->
+      <table class="items-table" id="items-table">
+        <thead>
+          <tr>
+            <th style="width:45%">Deskripsi</th>
+            <th class="text-right" style="width:10%">Qty</th>
+            <th class="text-right" style="width:15%">Harga</th>
+            <th class="text-right" style="width:20%">Jumlah</th>
+            <th style="width:5%"></th>
+          </tr>
+        </thead>
+        <tbody id="items-body"></tbody>
+      </table>
+
+      <button class="add-row-btn" onclick="addRow()">+ Tambah baris</button>
+
+      <!-- Totals -->
+      <div class="totals-section">
+        <div class="totals-box">
+          <div class="totals-row">
+            <span class="tot-label">Subtotal</span>
+            <span class="tot-val" id="subtotal-val">$0.00</span>
+          </div>
+          <div class="totals-row">
+            <span class="tot-label">
+              Diskon
+              <input type="number" id="discount-input" value="500" min="0" oninput="calcTotals()">
+            </span>
+            <span class="tot-val" id="discount-val" style="color: var(--danger)">-$500</span>
+          </div>
+          <div class="totals-row">
+            <span class="tot-label">
+              Pajak
+              <input type="number" id="tax-input" value="0" min="0" max="100" oninput="calcTotals()">
+              %
+            </span>
+            <span class="tot-val" id="tax-val">$0.00</span>
+          </div>
+          <div class="total-final-row">
+            <span class="tot-final-label">Total Tagihan</span>
+            <span class="tot-final-val" id="grand-total">$0.00</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer: Payment + Bank -->
+      <div class="inv-footer">
+        <div class="footer-section">
+          <label class="section-label">Syarat Pembayaran</label>
+          <input class="editable-field" type="text" value="Net 14 — due by Jun 30, 2026" id="pay-terms" style="font-weight:600; font-size:13px;">
+          <textarea class="editable-field" id="pay-note" rows="1" oninput="autoResize(this)" style="font-size:12px; color: var(--gray-dark);">Cantumkan nomor invoice pada transfer Anda.</textarea>
+        </div>
+        <div class="footer-section">
+          <label class="section-label">Detail Bank</label>
+          <div class="bank-grid">
+            <div class="bank-field">
+              <label>Bank</label>
+              <input type="text" id="bank-name" value="First Republic Bank">
+            </div>
+            <div class="bank-field">
+              <label>Rekening</label>
+              <input type="text" id="bank-acct" value="•••• 4821">
+            </div>
+            <div class="bank-field">
+              <label>Routing</label>
+              <input type="text" id="bank-routing" value="021000021">
+            </div>
+            <div class="bank-field">
+              <label>Swift</label>
+              <input type="text" id="bank-swift" value="FRBBUS6S">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div class="notes-area">
+        <label class="section-label">Catatan</label>
+        <textarea id="inv-notes" rows="2" oninput="autoResize(this)">Thank you for your business! Payment is due within 14 days of the issue date. Late payments are subject to a 1.5% monthly service fee.</textarea>
+      </div>
+
+    </div><!-- /invoice-card -->
+  </main>
+
+  <!-- ─── SIDEBAR RIGHT: EDITOR ─── -->
+  <aside class="sidebar-right">
+    <div class="panel-header">
+      <div class="panel-icon">📄</div>
+      <div class="panel-header-info">
+        <div class="panel-title">Editor Invoice</div>
+        <div class="panel-id" id="panel-inv-id">INV-2026-014</div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-section-title">Tampilan</div>
+      <div class="toggle-group">
+        <button class="toggle-btn active" onclick="setView('edit',this)">✏ Edit</button>
+        <button class="toggle-btn" onclick="setView('preview',this)">👁 Preview</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-section-title">Template</div>
+      <div class="toggle-group">
+        <button class="toggle-btn active" id="tpl-minimal" onclick="setTemplate('minimal',this)">Minimal</button>
+        <button class="toggle-btn" id="tpl-classic" onclick="setTemplate('classic',this)">Klasik</button>
+        <button class="toggle-btn" id="tpl-bold" onclick="setTemplate('bold',this)">Tebal</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-section-title">Mata Uang</div>
+      <div class="currency-group">
+        <button class="currency-btn active" id="cur-usd" onclick="setCurrency('USD $', this)">USD $</button>
+        <button class="currency-btn" id="cur-idr" onclick="setCurrency('IDR Rp', this)">IDR Rp</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-section-title">Aksen</div>
+      <div class="color-row">
+        <div class="color-dot selected" style="background:#666666" onclick="setAccent('#666666','#f0f0f0',this)"></div>
+        <div class="color-dot" style="background:#1a1a1a" onclick="setAccent('#1a1a1a','#e8e8e8',this)"></div>
+        <div class="color-dot" style="background:#2563eb" onclick="setAccent('#2563eb','#eff6ff',this)"></div>
+        <div class="color-dot" style="background:#16a34a" onclick="setAccent('#16a34a','#dcfce7',this)"></div>
+        <div class="color-dot" style="background:#0f766e" onclick="setAccent('#0f766e','#ccfbf1',this)"></div>
+        <div class="color-dot" style="background:#7c3aed" onclick="setAccent('#7c3aed','#ede9fe',this)"></div>
+        <div class="color-dot" style="background:#dc2626" onclick="setAccent('#dc2626','#fee2e2',this)"></div>
+        <div class="color-dot" style="background:#b45309" onclick="setAccent('#b45309','#fef3c7',this)"></div>
+      </div>
+    </div>
+
+    <button class="action-btn btn-preview" onclick="openPreview()">👁 Preview Invoice</button>
+    <button class="action-btn btn-download" onclick="downloadPDF()">⬇ Download PDF</button>
+
+    <p class="panel-note">Klik kolom mana pun pada invoice untuk mengeditnya.</p>
+  </aside>
+
+</div><!-- /app-shell -->
+
+<!-- Modal Preview -->
+<div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)closePreview()">
+  <div class="modal-box">
+    <button class="modal-close" onclick="closePreview()">✕</button>
+    <div class="modal-title">Preview Invoice</div>
+    <div id="modal-content"></div>
+    <div style="margin-top: 24px; display: flex; gap: 10px; justify-content: flex-end;">
+      <button class="action-btn btn-preview" style="width:140px" onclick="closePreview()">Tutup</button>
+      <button class="action-btn btn-download" style="width:160px" onclick="downloadPDF()">⬇ Download PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast">✓ PDF berhasil diunduh!</div>
+
+<script>
+// ─── STATE ───
+let currency = '$';
+let accentColor = '#666666';
+
+// ─── DEFAULT ITEMS ───
+const defaultItems = [
+  { desc: 'Brand identity system — logo, type & color', qty: 1, price: 4200 },
+  { desc: 'Marketing website design (8 pages)', qty: 1, price: 5600 },
+  { desc: 'Design consulting', qty: 6, price: 150 },
+];
+
+function init() {
+  defaultItems.forEach(item => addRow(item.desc, item.qty, item.price));
+  calcTotals();
+  autoResizeAll();
+}
+
+// ─── ROW MANAGEMENT ───
+let rowId = 0;
+function addRow(desc='', qty=1, price=0) {
+  rowId++;
+  const id = rowId;
+  const tbody = document.getElementById('items-body');
+  const tr = document.createElement('tr');
+  tr.id = 'row-' + id;
+  tr.innerHTML = `
+    <td><input type="text" placeholder="Deskripsi layanan..." value="${desc}" oninput="calcTotals()"></td>
+    <td><input type="number" class="num-input" value="${qty}" min="0" oninput="calcTotals()" style="width:54px"></td>
+    <td><input type="number" class="num-input" value="${price}" min="0" oninput="calcTotals()" style="width:80px"></td>
+    <td class="amount-cell" id="amt-${id}">$0.00</td>
+    <td class="del-cell"><button class="del-btn" onclick="delRow(${id})" title="Hapus">×</button></td>
+  `;
+  tbody.appendChild(tr);
+  calcTotals();
+}
+
+function delRow(id) {
+  const row = document.getElementById('row-' + id);
+  if (row) row.remove();
+  calcTotals();
+}
+
+// ─── CALCULATION ───
+function calcTotals() {
+  const rows = document.querySelectorAll('#items-body tr');
+  let subtotal = 0;
+  rows.forEach(row => {
+    const inputs = row.querySelectorAll('input[type="number"]');
+    if (inputs.length >= 2) {
+      const qty = parseFloat(inputs[0].value) || 0;
+      const price = parseFloat(inputs[1].value) || 0;
+      const amt = qty * price;
+      subtotal += amt;
+      const amtCell = row.querySelector('.amount-cell');
+      if (amtCell) amtCell.textContent = formatMoney(amt);
+    }
+  });
+
+  const discount = parseFloat(document.getElementById('discount-input').value) || 0;
+  const taxPct = parseFloat(document.getElementById('tax-input').value) || 0;
+  const afterDiscount = subtotal - discount;
+  const taxAmt = afterDiscount * (taxPct / 100);
+  const grand = afterDiscount + taxAmt;
+
+  document.getElementById('subtotal-val').textContent = formatMoney(subtotal);
+  document.getElementById('discount-val').textContent = '-' + formatMoney(discount);
+  document.getElementById('tax-val').textContent = formatMoney(taxAmt);
+  document.getElementById('grand-total').textContent = formatMoney(grand);
+
+  // sync panel ID
+  document.getElementById('panel-inv-id').textContent = document.getElementById('inv-number').value;
+}
+
+function formatMoney(n) {
+  if (currency === '$') {
+    return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } else {
+    return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  }
+}
+
+// ─── CURRENCY ───
+function setCurrency(cur, btn) {
+  currency = cur === 'USD $' ? '$' : 'Rp';
+  document.querySelectorAll('.currency-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  calcTotals();
+}
+
+// ─── ACCENT COLOR ───
+function setAccent(color, lightColor, dot) {
+  accentColor = color;
+  document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('selected'));
+  dot.classList.add('selected');
+
+  // Update CSS variable
+  document.documentElement.style.setProperty('--accent', color);
+  document.documentElement.style.setProperty('--accent-light', lightColor);
+
+  // Update accent bar
+  document.getElementById('accent-bar').style.background = color;
+}
+
+// ─── TEMPLATE ───
+function setTemplate(tpl, btn) {
+  document.querySelectorAll('.toggle-btn[id^="tpl-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const card = document.getElementById('invoice-card');
+
+  if (tpl === 'minimal') {
+    card.style.fontFamily = "'Segoe UI', system-ui, sans-serif";
+    card.style.background = '#fff';
+    document.querySelector('.inv-title').style.fontWeight = '300';
+    document.getElementById('accent-bar').style.display = 'block';
+  } else if (tpl === 'classic') {
+    card.style.fontFamily = "Georgia, 'Times New Roman', serif";
+    card.style.background = '#fffdf7';
+    document.querySelector('.inv-title').style.fontWeight = '700';
+    document.getElementById('accent-bar').style.display = 'none';
+  } else if (tpl === 'bold') {
+    card.style.fontFamily = "'Segoe UI', system-ui, sans-serif";
+    card.style.background = '#fff';
+    document.querySelector('.inv-title').style.fontWeight = '900';
+    document.getElementById('accent-bar').style.height = '6px';
+    document.getElementById('accent-bar').style.display = 'block';
+  }
+}
+
+// ─── VIEW TOGGLE ───
+function setView(mode, btn) {
+  document.querySelectorAll('.toggle-btn').forEach(b => {
+    if (b.closest('.toggle-group') === btn.closest('.toggle-group')) b.classList.remove('active');
+  });
+  btn.classList.add('active');
+  const editEls = document.querySelectorAll('#invoice-card input, #invoice-card textarea, .add-row-btn, .del-btn');
+  if (mode === 'preview') {
+    editEls.forEach(el => el.style.pointerEvents = 'none');
+  } else {
+    editEls.forEach(el => el.style.pointerEvents = '');
+  }
+}
+
+// ─── LOGO ───
+document.getElementById('logo-input').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = document.getElementById('logo-img');
+    img.src = ev.target.result;
+    img.style.display = 'block';
+    document.getElementById('logo-placeholder').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+});
+
+// ─── AUTO-RESIZE TEXTAREA ───
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+function autoResizeAll() {
+  document.querySelectorAll('textarea').forEach(autoResize);
+}
+
+// ─── PREVIEW MODAL ───
+function openPreview() {
+  const card = document.getElementById('invoice-card');
+  const content = document.getElementById('modal-content');
+  content.innerHTML = card.outerHTML;
+  // Disable all inputs in preview
+  content.querySelectorAll('input, textarea, button').forEach(el => el.setAttribute('disabled', ''));
+  document.getElementById('modal-overlay').classList.add('open');
+}
+function closePreview() {
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+// ─── PDF DOWNLOAD ───
+async function downloadPDF() {
+  const card = document.getElementById('invoice-card');
+
+  // Hide edit controls temporarily
+  const delBtns = card.querySelectorAll('.del-btn, .add-row-btn');
+  delBtns.forEach(b => b.style.display = 'none');
+
+  try {
+    const canvas = await html2canvas(card, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false,
+    });
+
+    const imgData = canvas.toDataURL('image/png');
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+    });
+
+    const pdfW = pdf.internal.pageSize.getWidth();
+    const pdfH = pdf.internal.pageSize.getHeight();
+    const imgW = canvas.width;
+    const imgH = canvas.height;
+    const ratio = Math.min(pdfW / imgW, pdfH / imgH) * (96 / 25.4);
+
+    const w = imgW * ratio;
+    const h = imgH * ratio;
+    const x = (pdfW - w) / 2;
+    const y = 0;
+
+    // Multi-page if tall
+    if (h <= pdfH) {
+      pdf.addImage(imgData, 'PNG', x, y, w, h);
+    } else {
+      let remaining = h;
+      let offsetY = 0;
+      let pageH = pdfH;
+      while (remaining > 0) {
+        pdf.addImage(imgData, 'PNG', x, -offsetY, w, h);
+        remaining -= pageH;
+        offsetY += pageH;
+        if (remaining > 0) pdf.addPage();
+      }
+    }
+
+    const invNum = document.getElementById('inv-number').value || 'invoice';
+    pdf.save(`${invNum}.pdf`);
+
+    showToast('✓ PDF berhasil diunduh!');
+  } catch(e) {
+    showToast('⚠ Gagal mengunduh PDF. Coba lagi.');
+    console.error(e);
+  } finally {
+    delBtns.forEach(b => b.style.display = '');
+  }
+}
+
+// ─── TOAST ───
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ─── HISTORY DATA ───
+let historyData = [
+  { id: 'INV-2026-014', fromName: 'Studio Avela', toName: 'Northwind Collective', amount: '$10,200.00', activeIdx: true },
+  { id: 'INV-2026-013', fromName: 'Studio Avela', toName: 'Brightside Media',     amount: '$4,500.00',  activeIdx: false },
+  { id: 'INV-2026-012', fromName: 'Studio Avela', toName: 'Maple & Co.',          amount: '$2,800.00',  activeIdx: false },
+];
+let activeHistoryId = 'INV-2026-014';
+
+function renderHistory() {
+  const list = document.getElementById('history-list');
+  list.innerHTML = '';
+  if (historyData.length === 0) {
+    list.innerHTML = '<div class="history-empty">Belum ada riwayat invoice.</div>';
+    return;
+  }
+  historyData.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'history-item' + (item.id === activeHistoryId ? ' active' : '');
+    div.dataset.id = item.id;
+    div.innerHTML = \`
+      <div class="inv-id">\${item.id}</div>
+      <div class="inv-client">\${item.toName}</div>
+      <div class="inv-amount">\${item.amount}</div>
+      <button class="history-del-btn" title="Hapus riwayat" onclick="deleteHistory(event, '\${item.id}')">×</button>
+    \`;
+    div.addEventListener('click', () => loadHistory(item.id));
+    list.appendChild(div);
+  });
+}
+
+function loadHistory(id) {
+  const item = historyData.find(h => h.id === id);
+  if (!item) return;
+  activeHistoryId = id;
+  document.getElementById('inv-number').value = item.id;
+  document.getElementById('from-name').value = item.fromName;
+  document.getElementById('to-name').value = item.toName;
+  document.getElementById('panel-inv-id').textContent = item.id;
+  renderHistory();
+  calcTotals();
+}
+
+function deleteHistory(e, id) {
+  e.stopPropagation();
+  const el = document.querySelector(\`.history-item[data-id="\${id}"]\`);
+  if (!el) return;
+  el.classList.add('removing');
+  setTimeout(() => {
+    historyData = historyData.filter(h => h.id !== id);
+    if (activeHistoryId === id) {
+      activeHistoryId = historyData.length ? historyData[0].id : null;
+      if (activeHistoryId) loadHistory(activeHistoryId);
+    }
+    renderHistory();
+    showToast('Riwayat dihapus');
+  }, 220);
+}
+
+// ─── LOAD SAMPLE (legacy alias) ───
+function loadSample(el, invNum, fromName, toName, amount) {
+  loadHistory(invNum);
+}
+
+// ─── RESET ───
+function resetInvoice() {
+  const newId = 'INV-' + new Date().getFullYear() + '-' + String(Date.now()).slice(-3);
+  const newEntry = { id: newId, fromName: '', toName: '—', amount: '$0.00' };
+  historyData.unshift(newEntry);
+  activeHistoryId = newId;
+  renderHistory();
+
+  document.getElementById('inv-number').value = newId;
+  document.getElementById('from-name').value = '';
+  document.getElementById('to-name').value = '';
+  document.getElementById('from-address').value = '';
+  document.getElementById('to-address').value = '';
+  document.getElementById('from-email').value = '';
+  document.getElementById('from-phone').value = '';
+  document.getElementById('to-email').value = '';
+  document.getElementById('items-body').innerHTML = '';
+  rowId = 0;
+  addRow();
+  calcTotals();
+  showToast('Invoice baru dibuat');
+}
+
+// ─── INIT ───
+window.addEventListener('DOMContentLoaded', () => {
+  renderHistory();
+  init();
+
+  // Sync inv-number changes to panel
+  document.getElementById('inv-number').addEventListener('input', () => {
+    document.getElementById('panel-inv-id').textContent = document.getElementById('inv-number').value;
+  });
+});
+</script>
+</body>
+</html>
